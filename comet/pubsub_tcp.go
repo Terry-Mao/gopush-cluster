@@ -18,8 +18,8 @@ package main
 
 import (
 	"bufio"
-	log "github.com/alecthomas/log4go"
 	"errors"
+	log "github.com/alecthomas/log4go"
 	"io"
 	"net"
 	"strconv"
@@ -29,6 +29,8 @@ import (
 const (
 	minCmdNum = 1
 	maxCmdNum = 5
+	// maxCmdSize limits a single RESP bulk-string length.
+	maxCmdSize = 1 << 20
 )
 
 var (
@@ -333,6 +335,10 @@ func parseCmdSize(rd *bufio.Reader, prefix uint8) (int, error) {
 		log.Error("tcp:\"%v\" number parse int error(%v)", cs, err)
 		return 0, ErrProtocol
 	}
+	if cmdSize < 0 || cmdSize > maxCmdSize {
+		log.Error("tcp:\"%v\" cmd size %d out of range", cs, cmdSize)
+		return 0, ErrProtocol
+	}
 	return cmdSize, nil
 }
 
@@ -344,8 +350,9 @@ func parseCmdData(rd *bufio.Reader, cmdLen int) ([]byte, error) {
 		return nil, err
 	}
 	dl := len(d)
-	// check last \r\n
-	if dl != cmdLen+2 || d[dl-2] != '\r' {
+	// Validate the declared length before indexing d[dl-2]. A negative
+	// cmdLen can otherwise make cmdLen+2 equal 0 or 1 and panic.
+	if cmdLen < 0 || dl < cmdLen+2 || dl != cmdLen+2 || d[dl-2] != '\r' {
 		log.Error("tcp:\"%v\"(%d) number format error, length error or no \\r", d, dl)
 		return nil, ErrProtocol
 	}
